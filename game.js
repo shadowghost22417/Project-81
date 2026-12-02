@@ -59,7 +59,8 @@ function nextTraveler(){
   Object.assign(S,{cur:t,found:null,evidence:null,proven:[],mark:null,passSpread:0,
     outArea:null,bagView:false,latches:[false,false],close:null,spotState:{},spotNote:{},pendingSeize:null,
     asked:{},notedPlate:false,carURL:null,busy:false,flipping:false,claims:[],confronted:{},confrontLog:[],confessed:false});
-  drawWindowScene(t);
+  resetWin(); drawWindowScene(t);
+  S.busy=true; animArrive().then(()=>{S.busy=false});
   $("speech").textContent="„"+t.line+"“";
   $("queue").textContent="Wartende Autos: "+t.queue;
   renderTravelerDocs(); updateHUD();
@@ -69,12 +70,13 @@ function nextTraveler(){
 }
 
 // ---------- Entscheidungen ----------
-function finish(ok,msg,reward,penalty){
+function finish(ok,msg,reward,penalty,type){
   S.busy=true;
   if(ok){S.correct++;S.shift.correct++;S.money+=Math.round((reward||0)*today().wage)}
   else{S.errors++;S.shift.errors++;S.money-=(penalty??PAY.error)}
   S.min+=DECIDE_COST; updateHUD(); toast(msg,ok?"good":"bad");
-  setTimeout(nextTraveler,2600);
+  const t0=performance.now();
+  playOutcome(type).then(()=>setTimeout(nextTraveler,Math.max(250,2300-(performance.now()-t0))));
 }
 function judge(type){
   const t=S.cur, f=t.flaw?FLAWS[t.flaw]:null;
@@ -107,7 +109,7 @@ function resolve(type){
   }
   if(sc&&sc.after) sc.after(type,S.flags);
   if(r.wrongArrest) S.shift.wrongArrests++;
-  finish(r.ok,r.msg,r.reward,r.penalty);
+  finish(r.ok,r.msg,r.reward,r.penalty,type);
 }
 const decide=type=>resolve(type);
 const arrest=()=>resolve("arrest");

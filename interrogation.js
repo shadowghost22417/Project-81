@@ -65,7 +65,7 @@ function confront(id){
   if(!claim.forgery){reply=FORM_EXCUSES[t.flaw]||"Ich weiß nicht, wie das passieren konnte.";note="erklärt sich"}
   else{
     const temper=S.confessed?"confess":t.temper;
-    if(temper==="confess"){S.confessed=true;reply=pick(claim.found?REPLIES.confessFound:REPLIES.confess);t.answers.nervous=true}
+    if(temper==="confess"){S.confessed=true;if(WS&&WS.man){WIN.headDown=3*WS.man.k;composeWindow()}reply=pick(claim.found?REPLIES.confessFound:REPLIES.confess);t.answers.nervous=true}
     else if(temper==="bribe"){reply=pick(REPLIES.bribe);
       if(!t.bribe&&!document.querySelector(".doc.env")){t.bribe=rint(6,15)*10;placeEnvelope(t)}}
     else{reply=pick(REPLIES[temper]);t.answers.nervous=true}
