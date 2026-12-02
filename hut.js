@@ -7,6 +7,7 @@ function updateWall(){
   $("calMonth").textContent=MONTHS_PL[S.date.getMonth()];
   $("calDay").textContent=S.date.getDate();
   $("calYear").textContent=S.date.getFullYear();
+  if(typeof onClockTick==="function") onClockTick();
 }
 function tearCalendar(){
   const c=$("calendar"), s=c.cloneNode(true);

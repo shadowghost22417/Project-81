@@ -62,19 +62,29 @@ function photoize(src,w,h,ox,oy,bg){
   g.putImageData(d,0,0); return c;
 }
 // Himmel und Schnee mit sauberen Übergängen (Schachbrett-Dithering nur an Bandgrenzen)
-function drawSky(p,W,hz){const N=PAL.night;
-  for(let y=0;y<hz;y++){const v=y/hz*(N.length-1),i=Math.floor(v),f=v-i;p.rect(0,y,W,1,N[i]);if(i+1<N.length&&f>.6)p.dith(0,y,W,1,N[i+1])}}
+// dark: 0 = Abenddämmerung, 1 = tiefe Nacht; warm = Sommerabend mit Abendrot
+function drawSky(p,W,hz,dark=1,warm=false){const N=PAL.night;
+  const dTop=warm?"#3c4a5a":"#222a34", dBot=warm?"#a0704a":"#525450";
+  for(let y=0;y<hz;y++){const v=y/hz*(N.length-1),i=Math.floor(v),f=v-i,night=f>.6&&i+1<N.length?N[i+1]:N[i];
+    const col=dark>=1?N[i]:mix(mix(dTop,dBot,Math.pow(y/hz,1.6)),N[i],dark);p.rect(0,y,W,1,col);
+    if(dark>=1&&i+1<N.length&&f>.6)p.dith(0,y,W,1,N[i+1])}}
+// Wie dunkel ist es gerade? Hängt von Uhrzeit (16-22 Uhr) und Jahreszeit ab
+function dayDark(){
+  if(typeof S==="undefined"||!S.date||typeof isColdMonth!=="function") return 1;
+  const t=Math.max(0,Math.min(1,(S.min-DAY_START)/240)), winter=isColdMonth(S.date);
+  return Math.min(1,winter?.5+t*.5:t*1.05);
+}
 function drawGround(p,W,H,hz,stops){const S=PAL.snow;
   const bandAt=y=>{const v=(y-hz)/Math.max(1,H-hz);return v<stops[0]?4:v<stops[1]?3:v<stops[2]?2:1};
   for(let y=hz;y<H;y++){const i=bandAt(y);p.rect(0,y,W,1,S[i]);if(y>hz&&bandAt(y-1)!==i)p.dith(0,y,W,2,S[bandAt(y-1)])}}
 
 // Plattenbauten am Horizont, fast alle Fenster dunkel
-function drawBlocks(p,W,base,R,scale){
+function drawBlocks(p,W,base,R,scale,lit=.05){
   let x=-Math.round(R()*20);
   while(x<W){const bw=Math.round((18+R()*36)*scale),bh=Math.round((10+R()*24)*scale),top=base-bh,col=R()<.5?"#151816":"#191c19";
     p.rect(x,top,bw,bh+1,col);p.rect(x,top,bw,1,"#222622");
     for(let wy=top+2;wy<base-1;wy+=3){p.rect(x,wy+1,bw,1,shade(col,-.15));
-      for(let wx=x+2;wx<x+bw-1;wx+=3){const n=R();p.dot(wx,wy,n<.05?(n<.015?"#8f8251":"#5a553c"):"#0d0f0d")}}
+      for(let wx=x+2;wx<x+bw-1;wx+=3){const n=R();p.dot(wx,wy,n<lit?(n<lit*.3?"#8f8251":"#5a553c"):"#0d0f0d")}}
     x+=bw+Math.round(R()*12);
   }
 }
@@ -407,16 +417,20 @@ function drawAPC(p,x,y){ // Schützenpanzer (Silhouette) hinter der Mauer
 }
 const FIRE={on:false,x:0,y:0}, XLIGHTS=[];
 
+// Fensterszene in drei Ebenen: Hintergrund (bg), bewegte Figuren (in composeWindow), Scheibe und Rahmen (fg)
+let WS=null;
 function drawWindowScene(t){
   const box=$("window"),cv=$("winCanvas");
   const W=Math.max(100,Math.round(box.clientWidth/PXS)),H=Math.max(50,Math.round(box.clientHeight/PXS));
   cv.width=W;cv.height=H;
-  const p=P(cv),R=rng(t?t.seed:3),hz=Math.round(H*.56),N=PAL.night,Sn=PAL.snow;
+  const bgc=mk(W,H),p=P(bgc),R=rng(t?t.seed:3),hz=Math.round(H*.56),N=PAL.night,Sn=PAL.snow;
   const cold=typeof isColdMonth==="function"&&S.date&&isColdMonth(S.date), dec81=S.date&&S.date.getFullYear()===1981;
-  drawSky(p,W,hz);
+  const dark=dayDark(), lampsOn=dark>.3;
+  WS={W,H,hz,bg:bgc,fg:null,car:null,man:null,barrier:null,dark};
+  drawSky(p,W,hz,dark,!cold);
   for(let i=0;i<7;i++){const cx=Math.round(R()*W),cy=Math.round(R()*hz*.55),rx=14+Math.round(R()*30);
     p.ell(cx,cy,rx,2,(x,y)=>((x+y)&1)?null:N[N.length-1])}
-  drawBlocks(p,W,hz-6,rng(11),1);
+  drawBlocks(p,W,hz-6,rng(11),1,.015+.06*dark);
   drawFog(p,W,hz-14,hz);
   // Fahnenmast
   const fx=Math.round(W*.8);p.rect(fx,hz-34,1,34,"#1a1c18");
@@ -447,16 +461,15 @@ function drawWindowScene(t){
   if(cold) snowCap(p,sx0,sy0-9,18,1);
   // Natriumlampe
   const lx=Math.round(W*.9),ly=Math.round(hz*.35);
-  for(let y=ly+2;y<H;y++){const hw=Math.round((y-ly)*.42);for(let x=-hw;x<=hw;x++){const a=Math.abs(x)/Math.max(1,hw);
+  if(lampsOn) for(let y=ly+2;y<H;y++){const hw=Math.round((y-ly)*.42);for(let x=-hw;x<=hw;x++){const a=Math.abs(x)/Math.max(1,hw);
     if(a<.5||(((x+y)&1)===0&&a<.85))p.dot(lx+x,y,y<hz?"rgba(208,164,86,.07)":"rgba(208,164,86,.12)")}}
-  p.rect(lx,ly,1,hz+4-ly,"#141613");p.rect(lx-3,ly-1,7,2,"#141613");p.rect(lx-2,ly+1,5,1,PAL.lamp);
+  p.rect(lx,ly,1,hz+4-ly,"#141613");p.rect(lx-3,ly-1,7,2,"#141613");p.rect(lx-2,ly+1,5,1,lampsOn?PAL.lamp:"#4a4a44");
   if(cold) snowCap(p,lx-3,ly-2,7,1);
-  p.ell(lx,ly+2,4,2,(x,y)=>((x+y)&1)?"rgba(208,164,86,.3)":null);
+  if(lampsOn) p.ell(lx,ly+2,4,2,(x,y)=>((x+y)&1)?"rgba(208,164,86,.3)":null);
   // Schranke, Soldat, Koksofen
   const by=hz+3,bx=Math.round(W*.5);
   p.rect(bx-2,by-2,4,9,"#141613");p.rect(bx-3,by+6,6,2,"#141613");
-  for(let i=0;i<Math.round(W*.42);i++){const c=Math.floor(i/5)%2?"#8d8b80":"#6a2a24";p.dot(bx+2+i,by,c);p.dot(bx+2+i,by+1,shade(c,-.35));
-    if(cold&&i%4===0)p.dot(bx+2+i,by-1,"#b0b2aa")}
+  WS.barrier={x:bx+2,y:by,len:Math.round(W*.42),cold};
   drawSoldier(p,Math.round(W*.45),hz+12);
   FIRE.on=cold; if(cold){FIRE.x=Math.round(W*.485);FIRE.y=hz+12;drawBrazier(p,FIRE.x,FIRE.y)}
   // Schneeflecken am Boden
@@ -466,11 +479,16 @@ function drawWindowScene(t){
     const big=W>=260&&H>=90, k=big?2:1;
     const spr=big?scaled(carSprite(t.car.model,t.car.color,true),2):carSprite(t.car.model,t.car.color,true);
     const cx=big?-Math.round(spr.width*.36):Math.round(W*.02), cy=big?H-spr.height+8:Math.round(hz+(H-hz)*.42)-38;
-    p.g.drawImage(spr,cx,cy); carHit=[Math.max(0,cx),cy+8*k,spr.width+Math.min(0,cx),spr.height-10*k];
+    WS.car={spr,x:cx,y:cy}; carHit=[Math.max(0,cx),cy+8*k,spr.width+Math.min(0,cx),spr.height-10*k];
     const man0=portraitC(t.face,false), man=big?scaled(man0,2):man0;
     const mx=Math.round(W*.68)-man.width/2, my=big?H-man.height+22:H-man.height+4;
-    p.g.drawImage(man,mx,my); manHit=[mx+4*k,my+6*k,man.width-8*k,H-my-6*k];
+    const sample=man0.getContext("2d").getImageData(21,29,1,1).data;
+    WS.man={spr:man,x:mx,y:my,k,face:t.face,lid:`rgb(${sample[0]},${sample[1]},${sample[2]})`};
+    manHit=[mx+4*k,my+6*k,man.width-8*k,H-my-6*k];
   }
+  // ---- Vordergrund: Scheibe, Rahmen, Fensterbrett ----
+  const fgc=mk(W,H); WS.fg=fgc;
+  {const p=P(fgc);
   // Schmutzige Scheibe
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const dx=Math.min(x,W-1-x),dy=Math.min(y,H-1-y),d=Math.min(dx+dy*1.6,dx*1.6+dy);
     if(d<16){const n=R();if(n<(1-d/16)*.6)p.dot(x,y,n<.12?"rgba(120,124,110,.35)":"rgba(18,20,17,.45)")}}
@@ -478,7 +496,8 @@ function drawWindowScene(t){
   if(cold) for(let x=3;x<W-3;x++){const h=1+((x*13)%7===0?2:(x*7)%5===0?1:0);p.rect(x,H-3-h,1,h,"#a9aca3")}
   p.rect(0,0,W,3,"#121311");p.rect(0,H-3,W,3,"#121311");p.rect(0,0,3,H,"#121311");p.rect(W-3,0,3,H,"#121311");
   p.rect(3,3,W-6,1,"#2b2d29");p.rect(3,3,1,H-6,"#2b2d29");
-  drawSillDecor(p,W,H);
+  drawSillDecor(p,W,H);}
+  composeWindow();
   const setHit=(el,h)=>{if(!h){el.style.display="none";return}el.style.display="";
     el.style.left=h[0]/W*100+"%";el.style.top=h[1]/H*100+"%";el.style.width=h[2]/W*100+"%";el.style.height=h[3]/H*100+"%"};
   setHit($("carView"),carHit); setHit($("traveler"),manHit);
@@ -535,6 +554,7 @@ function snowFrame(s,now,move){
   if(FIRE.on){const k=Math.floor(now/90);for(let i=0;i<4;i++){const ph=(k+i*7)%14;
     g.fillStyle=ph<5?"rgba(255,200,90,.9)":"rgba(230,120,50,.6)";g.fillRect(FIRE.x-2+((k*3+i*5)%5),FIRE.y-10-ph,1,1)}
     g.fillStyle=(k%3)?"rgba(255,150,60,.35)":"rgba(255,190,80,.5)";g.fillRect(FIRE.x-2,FIRE.y-9,5,1)}
+  if(typeof drawFaceFx==="function") drawFaceFx(g,now);
   const on=Math.floor(now/500)%2;
   XLIGHTS.forEach(([x,y],i)=>{g.fillStyle=((i+on)%2)?["#e05040","#e0c050","#60a0e0"][i%3]:"rgba(80,60,40,.6)";g.fillRect(x,y,1,1)});
 }
@@ -586,11 +606,13 @@ function drawClock(min){
 function drawDeskLight(){
   const d=$("desk"),cv=$("deskLight"),W=Math.max(10,Math.round(d.clientWidth/PXS)),H=Math.max(10,Math.round(d.clientHeight/PXS));
   cv.width=W;cv.height=H;const p=P(cv),cx=W*.48,cy=H*.55,rx=W*.42,ry=H*.6;
+  // später am Abend: gelberes Licht, dunklere Ränder
+  const dk=dayDark(), lc=`rgba(${Math.round(220+20*dk)},${Math.round(205-10*dk)},${Math.round(160-60*dk)},`;
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const dd=((x-cx)/rx)**2+((y-cy)/ry)**2;
-    if(dd<.35){if(((x+y)&1)===0)p.dot(x,y,"rgba(220,205,160,.07)")}
-    else if(dd<1){if((x+y)%3===0)p.dot(x,y,"rgba(220,205,160,.04)")}
-    else if(dd>1.5)p.dot(x,y,(x+y)&1?"rgba(0,0,0,.5)":"rgba(0,0,0,.36)");
-    else if(dd>1.1&&((x+y)&1))p.dot(x,y,"rgba(0,0,0,.26)")}
+    if(dd<.35){if(((x+y)&1)===0)p.dot(x,y,lc+(.05+.05*dk)+")")}
+    else if(dd<1){if((x+y)%3===0)p.dot(x,y,lc+(.03+.03*dk)+")")}
+    else if(dd>1.5)p.dot(x,y,(x+y)&1?`rgba(0,0,0,${.38+.18*dk})`:`rgba(0,0,0,${.26+.14*dk})`);
+    else if(dd>1.1&&((x+y)&1))p.dot(x,y,`rgba(0,0,0,${.18+.12*dk})`)}
   if(typeof xmasOn==="function"&&xmasOn()){ // Opłatek auf Heu, oben rechts neben der Durchreiche
     const ox=Math.round(W*.66),oy=4;for(let i=0;i<16;i++)p.line(ox-2+i,oy+9,ox+i,oy+12+(i%3),"rgba(190,170,100,.6)");
     p.rect(ox,oy,14,9,"#e6e0cc");p.rect(ox,oy,14,1,"#f4f0e2");p.rect(ox+5,oy+3,4,3,"#d0c8b0");p.dot(ox+7,oy+2,"#d0c8b0")}
@@ -603,9 +625,9 @@ function drawOutBg(){
   const wrap=$("carWrap");
   if(wrap){const r=wrap.getBoundingClientRect();if(r.height>0)outHz=Math.round((r.top+r.height*.62)/PXS)}
   const hz=Math.max(20,Math.min(H-20,outHz||Math.round(H*.4)));
-  const key=W+"x"+H+"@"+hz+"/"+(S.date?S.date.getMonth():0); if(key===outKey) return; outKey=key;
+  const key=W+"x"+H+"@"+hz+"/"+(S.date?S.date.getMonth():0)+"/"+Math.floor(S.min/60); if(key===outKey) return; outKey=key;
   cv.width=W;cv.height=H;const p=P(cv);
-  drawSky(p,W,hz);
+  drawSky(p,W,hz,dayDark(),S.date&&!isColdMonth(S.date));
   drawBlocks(p,W,hz-5,rng(23),1.4);
   drawFog(p,W,hz-16,hz);
   drawGround(p,W,H,hz,[.12,.3,.6]);
